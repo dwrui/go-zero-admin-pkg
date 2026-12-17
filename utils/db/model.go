@@ -15,19 +15,22 @@
 //
 // 软删除约定（表含 delete_time 字段时自动生效）：
 //   - 未删除：delete_time = 0
-//   - 已删除：delete_time = 毫秒时间戳
+//   - 已删除：delete_time = 微秒时间戳
 //   - Delete 写时间戳；Restore 置 0；ForceDelete 物理删除
 package db
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/dwrui/go-zero-admin-pkg/utils/ga"
 	"github.com/dwrui/go-zero-admin-pkg/utils/tools/gconv"
@@ -1956,6 +1959,15 @@ func (qb *Model) Update(ctx context.Context, data ...interface{}) *QueryResult {
 	}
 
 	result, err := qb.execCtx(ctx, query, args...)
+	// 软删时若同一时刻生成的 delete_time 已被占用（唯一索引含 delete_time），重新执行即可拿到新时间戳
+	if err != nil && isSoftDeleteUpdate(updateData) && isDuplicateEntryError(err) {
+		for i := 0; i < softDeleteMaxRetry && isDuplicateEntryError(err); i++ {
+			result, err = qb.execCtx(ctx, query, args...)
+		}
+		if err != nil && isDuplicateEntryError(err) {
+			err = fmt.Errorf("删除失败：唯一键冲突（该编号的删除记录已存在），已重试 %d 次，请稍后重试", softDeleteMaxRetry)
+		}
+	}
 	if err != nil {
 		return &QueryResult{
 			data:  result,
@@ -2508,8 +2520,34 @@ func buildCompleteSQL(query string, args []interface{}) string {
 	return result
 }
 
-// softDeleteTimeExpr 软删除时写入的毫秒时间戳表达式
-const softDeleteTimeExpr = "UNIX_TIMESTAMP(NOW(3)) * 1000"
+// softDeleteTimeExpr 软删除时写入的微秒时间戳表达式。
+// 唯一索引含 delete_time 时，同一毫秒删除同一编号会撞唯一键，故精确到微秒。
+const softDeleteTimeExpr = "CAST(UNIX_TIMESTAMP(NOW(6)) * 1000000 AS UNSIGNED)"
+
+// softDeleteMaxRetry 软删撞唯一键时的最大重试次数
+const softDeleteMaxRetry = 3
+
+// isDuplicateEntryError 判断是否为 MySQL 唯一键冲突（错误码 1062）
+func isDuplicateEntryError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var me *mysql.MySQLError
+	if errors.As(err, &me) {
+		return me.Number == 1062
+	}
+	return strings.Contains(err.Error(), "Error 1062")
+}
+
+// isSoftDeleteUpdate 判断本次更新是否在写软删时间戳表达式
+func isSoftDeleteUpdate(updateData map[string]interface{}) bool {
+	value, ok := updateData["delete_time"]
+	if !ok {
+		return false
+	}
+	str, ok := value.(string)
+	return ok && str == softDeleteTimeExpr
+}
 
 // softDeleteScope 返回 delete_time 过滤片段；第二返回值表示表是否有 delete_time 字段
 func (qb *Model) softDeleteScope(ctx context.Context) (cond string, hasField bool) {

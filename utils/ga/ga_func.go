@@ -157,7 +157,7 @@ func FormatTime(layout string, val any) string {
 		if v.Valid {
 			return v.Time.Format(layout)
 		}
-		return v.Time.Format(layout)
+		return ""
 	case int64:
 		var t time.Time
 		if v > 9999999999 {
