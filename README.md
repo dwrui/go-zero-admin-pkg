@@ -13,6 +13,7 @@
 | `rpcclient/bootstrap` | **推荐** RPC 客户端安全初始化（Etcd 未配不 panic） |
 | `utils/db` | GORM 多库管理、表前缀 |
 | `utils/cache` | Redis 缓存封装 |
+| `notify` | 告警通知分发器：钉钉/企业微信群机器人 + SMTP 邮件，异步队列 + 同 key 冷却去重（业务服务注入渠道配置后全局 `notify.Send` 使用） |
 | `utils/jwt` | JWT 签发与解析 |
 | `utils/ga` | 类型转换、IP 获取等 |
 | `utils/logsanitize` | 操作日志 JSON/Header 脱敏 |

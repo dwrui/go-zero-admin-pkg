@@ -12,6 +12,7 @@ const (
 	ModeOutbox   = "outbox"
 	ModeRabbitMQ = "rabbitmq"
 	ModeRocketMQ = "rocketmq"
+	ModeKafka    = "kafka"
 )
 
 // Message 统一消息体

@@ -62,8 +62,14 @@ func New(cfg Config, database *db.DBManager, opts ...Option) (Client, error) {
 			return nil, err
 		}
 		c.broker = b
+	case ModeKafka:
+		b, err := newKafkaBroker(cfg.Kafka)
+		if err != nil {
+			return nil, err
+		}
+		c.broker = b
 	default:
-		return nil, fmt.Errorf("mq: 不支持的模式 %q，可选 outbox/rabbitmq/rocketmq", cfg.Mode)
+		return nil, fmt.Errorf("mq: 不支持的模式 %q，可选 outbox/rabbitmq/rocketmq/kafka", cfg.Mode)
 	}
 	return c, nil
 }

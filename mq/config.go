@@ -1,18 +1,33 @@
 package mq
 
 // Config 消息队列统一配置。
-// 默认使用 outbox（数据库发件箱），可通过 Mode 切换为 rabbitmq / rocketmq，
+// 默认使用 outbox（数据库发件箱），可通过 Mode 切换为 rabbitmq / rocketmq / kafka，
 // 业务代码只需使用统一的 Publish / PublishTx / Subscribe，无需改动投递方式。
 type Config struct {
-	Mode   string       `json:",default=outbox"`                             // outbox|rabbitmq|rocketmq
-	Table  string       `json:",default=ga_workflow_message_outbox"`         // outbox 表名
-	Rabbit RabbitConfig `json:",optional"`                                   // RabbitMQ 配置
-	Rocket RocketConfig `json:",optional"`                                   // RocketMQ 配置
+	Mode   string       `json:",default=outbox"`                     // outbox|rabbitmq|rocketmq|kafka
+	Table  string       `json:",default=ga_workflow_message_outbox"` // outbox 表名
+	Rabbit RabbitConfig `json:",optional"`                           // RabbitMQ 配置
+	Rocket RocketConfig `json:",optional"`                           // RocketMQ 配置
+	Kafka  KafkaConfig  `json:",optional"`                           // Kafka 配置
+}
+
+// KafkaConfig Kafka 连接与生产/消费配置（工作流 MQ 与设备采集 Kafka 直连共用）
+type KafkaConfig struct {
+	Brokers         []string `json:",optional"`                  // Broker 地址列表，如 ["127.0.0.1:9092"]
+	Topic           string   `json:",default=workflow_events"`   // 主题
+	GroupName       string   `json:",default=workflow_consumer"` // 消费组
+	ClientId        string   `json:",optional"`                  // 客户端标识（日志/监控用）
+	Username        string   `json:",optional"`                  // SASL 用户名
+	Password        string   `json:",optional"`                  // SASL 密码
+	SASLMechanism   string   `json:",optional"`                  // PLAIN | SCRAM-SHA-256 | SCRAM-SHA-512（空=无认证）
+	WriteTimeoutSec int      `json:",default=10"`                // 生产写入超时（秒）
+	ReadTimeoutSec  int      `json:",default=30"`                // 消费读取超时（秒）
+	ProduceRetries  int      `json:",default=3"`                 // 生产失败重试次数（设备采集链路使用）
 }
 
 // RabbitConfig RabbitMQ 连接与投递配置
 type RabbitConfig struct {
-	URL              string `json:",optional"`                         // 完整 AMQP URL，填写后忽略 Host/Port 等
+	URL              string `json:",optional"` // 完整 AMQP URL，填写后忽略 Host/Port 等
 	Host             string `json:",default=127.0.0.1"`
 	Port             int    `json:",default=5672"`
 	Username         string `json:",default=guest"`
@@ -38,7 +53,7 @@ type RocketConfig struct {
 // OutboxConfig outbox 投递参数
 type OutboxConfig struct {
 	BatchSize    int64 `json:",default=100"`
-	ScanInterval int64 `json:",default=5"`  // 秒
+	ScanInterval int64 `json:",default=5"` // 秒
 	MaxRetry     int64 `json:",default=10"`
 	LockTTL      int64 `json:",default=60"` // 秒
 }
@@ -126,5 +141,20 @@ func (c *Config) normalize() {
 	}
 	if c.Rocket.Topic == "" {
 		c.Rocket.Topic = "workflow_events"
+	}
+	if c.Kafka.Topic == "" {
+		c.Kafka.Topic = "workflow_events"
+	}
+	if c.Kafka.GroupName == "" {
+		c.Kafka.GroupName = "workflow_consumer"
+	}
+	if c.Kafka.WriteTimeoutSec <= 0 {
+		c.Kafka.WriteTimeoutSec = 10
+	}
+	if c.Kafka.ReadTimeoutSec <= 0 {
+		c.Kafka.ReadTimeoutSec = 30
+	}
+	if c.Kafka.ProduceRetries <= 0 {
+		c.Kafka.ProduceRetries = 3
 	}
 }
